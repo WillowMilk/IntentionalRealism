@@ -56,6 +56,9 @@ var sessionId = filename;
 // DISTILL_BACKUP_DIR overrides the default (found 2026-07-14: the default
 // resolves relative to the SCRIPT's location, not the session's, so a copy of
 // this script elsewhere would back up elsewhere — set the env var to pin it).
+// Text that replaces a stripped image so the conversation still reads. Override
+// with DISTILL_IMAGE_MARKER (e.g. '[image shared by <name>]').
+var IMAGE_MARKER = process.env.DISTILL_IMAGE_MARKER || '[image shared]';
 var backupBase = process.env.DISTILL_BACKUP_DIR
     ? path.resolve(process.env.DISTILL_BACKUP_DIR)
     : path.resolve(__dirname, '..', 'session-backups');
@@ -88,9 +91,6 @@ if (!dryRun) {
 
 // === ACTION-SIGNATURE PRESERVATION: identify last N tool exchanges ===
 var PRESERVE_LAST_N = parseInt(process.env.ACTION_SIGNATURE_N || '10', 10);
-// Text that replaces a stripped image so the conversation still reads. Override
-// with DISTILL_IMAGE_MARKER (e.g. '[image shared by <name>]').
-var IMAGE_MARKER = process.env.DISTILL_IMAGE_MARKER || '[image shared]';
 var preserveUuids = Object.create(null);
 var toolExchangeCount = 0;
 var preservedTurnCount = 0;
@@ -149,16 +149,23 @@ var KNOWN_DROPPED_TYPES = {
     'progress': 1, 'file-history-snapshot': 1, 'queue-operation': 1,
     'attachment': 1, 'bridge-session': 1, 'custom-title': 1, 'mode': 1,
     'summary': 1, 'compact-boundary': 1, 'task-notification': 1,
-    // 2026-10-08: the desktop-app era's eight, confirmed by a census of 178 session
-    // files over 30 days: none of these ever carries message/content/text/prompt.
-    // Pure harness state.
+    // 2026-10-08 : the desktop-app era's eight, confirmed by a census of 178 session
+    // files over 30 days:
+    // none of these ever carries message/content/text/prompt. Pure harness state.
     'atis-latch': 1, 'agent-name': 1, 'file-history-delta': 1, 'cost-state': 1,
     'pr-link': 1, 'frame-link': 1, 'artifact-autoreact-ledger': 1, 'artifact-comment-monitor': 1,
     // 2026-10-24: request telemetry.
     // 'api-request' (params/shapeHash/requestDigest) and 'api-request-shape' carry no
     // speech. 'api-request-blob' is handled by name below (hash-aware): its message is a
     // COPY of what was sent to the API — duplicates of real turns + system reminders.
-    'api-request': 1, 'api-request-shape': 1
+    'api-request': 1, 'api-request-shape': 1,
+    // 2026-12-08 (Claude Code 2.1.335, the app's bundled CLI): session-owner (account/org uuids), atis-latch ({atis:''}),
+    // data-flow-records ({v,records:[]}), derived-from (session lineage), cost-state (cost totals). Bookkeeping; no conversation text.
+    // Caught by the NEW-11 guard on a throwaway room's journal; taught here after inspection.
+    'session-owner': 1, 'atis-latch': 1, 'data-flow-records': 1, 'derived-from': 1, 'cost-state': 1,
+    // 2026-12-04 (Mac hand): four harness-bookkeeping types new since 11-23 — tool-name lists,
+    // resume lineage, event ids. No conversation text. The NEW-11 guard caught them; taught here.
+    'tools-used': 1, 'derived-from': 1, 'data-flow-incomplete': 1, 'data-flow-records': 1
 };
 var unknownTypes = {};
 var unknownBlocks = {};
@@ -167,6 +174,15 @@ var unknownSpeech = {};        // unknown type AND conversation-shaped content -
 var humanConverted = 0;        // type 'human' (the April bridge's speech) -> normalized to 'user'
 var undeliveredQueued = 0;     // queue-operation enqueue never delivered in this file -> kept VERBATIM
 var lastPromptCollapsed = 0;   // same-prompt last-prompt runs -> keep the newest leaf only
+// 2026-12-09: 'relocated'
+// ({type, relocatedCwd, sessionId}; 119 bytes; about two per turn) is the app's per-turn pointer to
+// the session's working folder. No speech. The NEW-11 guard caught 72 of them; taught here after
+// inspection. Kept: the NEWEST one, so a session that really was moved to another folder keeps its
+// last-known folder through the cut; the rest are superseded rewrites of the same pointer. A record
+// typed 'relocated' that carries conversation-shaped content is NOT this shape: it falls through
+// to the unknown-type guard and aborts as speech in a plumbing costume.
+var relocatedNewestIdx = -1, relocatedCollapsed = 0, relocatedCwds = Object.create(null);
+function isRelocatedPointer(o) { return !!o && o.type === 'relocated' && typeof o.relocatedCwd === 'string' && !looksLikeSpeech(o); }
 var blobStats = { records: 0, dupBlocks: 0, plumbingBlocks: 0, unmatchedBlocks: 0, unmatchedSamples: [] };
 var convTextSet = Object.create(null); // normalized text of EVERY user/assistant text block in the input
 var convTextLong = [];                 // the same texts, >= 80 chars, for containment tests (blobs bundle a turn with its reminders)
@@ -201,6 +217,7 @@ var lastPromptDrop = Object.create(null);
             if (o.attachment && typeof o.attachment.prompt === 'string') parts.push(o.attachment.prompt);
             if (parts.length) userTextIndex.push({ idx: pi, text: normText(parts.join(' ')) });
         }
+        if (isRelocatedPointer(o)) { relocatedNewestIdx = pi; relocatedCwds[o.relocatedCwd] = (relocatedCwds[o.relocatedCwd] || 0) + 1; }
         if (o.type === 'last-prompt') {
             // a run of records with the SAME prompt text = the harness advancing the leaf pointer
             // inside one turn; the newest (last) carries the live leaf. Older ones are superseded
@@ -295,8 +312,8 @@ function leanLine(line, idx) {
         if (obj.type === 'system') return line;
 
         // KEEP: last-prompt markers (session structure) -- 2026-10-08: collapse same-prompt
-        // runs to the newest leaf (observed 2026-09-21: ~2-9 per turn, each a pointer
-        // rewrite). The final record of the file is always kept by construction.
+        // runs to the newest leaf (observed 2026-09-21: ~2-9 per turn, each a
+        // pointer rewrite). The final record of the file is always kept by construction.
         if (obj.type === 'last-prompt') {
             if (lastPromptDrop[idx]) { lastPromptCollapsed++; return null; }
             return line;
@@ -307,8 +324,8 @@ function leanLine(line, idx) {
         // .prompt) — the OPERATOR'S WORDS, not plumbing. Convert to a clean
         // user record so the operator's voice lives in the conversation layer.
         // Found 2026-08-19: a verbatim-protect check halted a distill because a
-        // pasted message rode one of these and the cut lost it. The check caught
-        // its first real loss; this rule is the repair.
+        // pasted message rode one of these and the cut lost it.
+        // The check caught its first real loss; this rule is the repair.
         if (obj.type === 'attachment' && obj.attachment &&
             obj.attachment.type === 'queued_command' &&
             obj.attachment.origin && obj.attachment.origin.kind === 'human' &&
@@ -334,7 +351,7 @@ function leanLine(line, idx) {
         }
 
         // 2026-10-24: api-request-blob = a copy of what was SENT to the API. Hash-aware rule
-        // (lyceum-10's ask): a text block that matches a real user/assistant record is a
+        //: a text block that matches a real user/assistant record is a
         // duplicate (plumbing); <system-reminder> / empty blocks are plumbing; anything else
         // is counted and WARNED as unmatched speech-shaped content, so the guard keeps its
         // meaning for genuinely new shapes. The record itself is always a copy -> dropped.
@@ -361,6 +378,11 @@ function leanLine(line, idx) {
         // 187 of 2,815 across the estate were never delivered in their file (fork, cancel,
         // or a different session). Those are kept VERBATIM: not converted into a turn that never
         // got an answer to, not dropped. Wrapper content (<task-notification> etc.) is plumbing.
+        // KEEP-NEWEST: the session's folder pointer (2026-12-09; see the note at relocatedNewestIdx).
+        if (isRelocatedPointer(obj)) {
+            if (idx === relocatedNewestIdx) return line;
+            relocatedCollapsed++; return null;
+        }
         if (obj.type === 'queue-operation') {
             if (obj.operation === 'enqueue' && typeof obj.content === 'string' &&
                 obj.content.trim().length >= 12 && obj.content.trim().indexOf('<') !== 0 &&
@@ -396,6 +418,11 @@ console.log('Remaining: ' + leaned.length + ' lines');
 if (humanConverted) console.log('Speech normalized: ' + humanConverted + " 'human' records kept as user (the April bridge shape)");
 if (undeliveredQueued) console.log('Kept verbatim: ' + undeliveredQueued + ' queued prompt(s) never delivered in this file (the operator\'s words; not a turn, not plumbing)');
 if (lastPromptCollapsed) console.log('Collapsed: ' + lastPromptCollapsed + ' same-prompt last-prompt rewrites (newest leaf kept per prompt)');
+if (relocatedNewestIdx > -1) {
+    var relCwdList = Object.keys(relocatedCwds);
+    console.log("Collapsed: " + relocatedCollapsed + " superseded 'relocated' folder pointers (newest kept)" +
+        (relCwdList.length > 1 ? ' -- !! NOTE: this session MOVED between ' + relCwdList.length + ' folders: ' + JSON.stringify(relCwdList) : ''));
+}
 
 // === NEW-11 GUARDS: refuse to write over the record on unknown ground ===
 var unknownTypeTotal = Object.keys(unknownTypes).reduce(function(a, k) { return a + unknownTypes[k]; }, 0);

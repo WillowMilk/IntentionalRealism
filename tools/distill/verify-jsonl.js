@@ -98,7 +98,7 @@ check('JSON parseability',
 // ============================================================
 // Check 2: Alternation integrity
 // ============================================================
-// 2026-10-08 (teach-list sitting; lyceum-7's 09-21 finding): the 5.1/desktop harness writes
+// 2026-10-08: the 5.1/desktop harness writes
 // ONE record per assistant block (thinking / tool_use / text), each parent-chained to the
 // previous; parallel tool_results back to back; and command echoes (<command-name>,
 // <local-command) as user records that are harness, not speech. Measured on live journals:
@@ -126,10 +126,10 @@ var violations = 0;
 var firstViolationLine = -1;
 var userCount = 0, assistantCount = 0;
 var chainedRuns = 0, parallelReturns = 0, echoes = 0;
-// 2026-10-24 (lyceum-11's 10-12 breaking-list run, Violations A and B): two more native
+// 2026-10-24 (two more shapes found 2026-10-12): two more native
 // same-role shapes the desktop harness writes as separate USER records — a message followed
 // by its attachment record ('[Image: source: ...]'), and an interruption record
-// ('[Request interrupted by user]'). Both are hers, both kept, neither a violation.
+// ('[Request interrupted by user]'). Both are the operator's, both kept, neither a violation.
 var attachmentPairs = 0, interruptions = 0, skillPayloads = 0;
 var lastEcho = null;
 function firstText(r) { var c = r.message && r.message.content; if (typeof c === 'string') return c.trim(); if (Array.isArray(c)) { for (var i = 0; i < c.length; i++) { if (c[i] && typeof c[i].text === 'string' && c[i].text.trim()) return c[i].text.trim(); } } return ''; }
@@ -166,22 +166,43 @@ check('Alternation integrity',
 // ============================================================
 // Check 3: Parent-chain continuity
 // ============================================================
-var uuidMap = {};
-records.forEach(function(r) { if (r.uuid) uuidMap[r.uuid] = true; });
-var brokenChains = 0;
-records.forEach(function(r) {
-    if (r.parentUuid && !uuidMap[r.parentUuid]) {
-        // Some parent refs point outside the file (first record of session) — that's ok
-        // Only count as broken if parentUuid looks like it should be in-file
-        // (heuristic: parentUuid exists but no matching uuid)
-        brokenChains++;
+// The loader (CLI and desktop app) rebuilds a room by walking parentUuid BACKWARD from the last
+// conversation record. One missing parent anywhere on that walk truncates the room there — silently,
+// from the inside (lean #5, 2026-12-04: a verbatim tail-merge appended an assistant turn whose parent
+// was a stripped `attachment` reminder; the app woke 36 of 435 turns and said "messages before 1:43pm
+// weren't loaded"; the old check here counted 20 dangling refs and PASSED). So: walk from the leaf
+// and REQUIRE the walk to reach at least the file's first conversation record. Dangling refs on
+// session-start/system records stay informational; off-chain conversation records are reported
+// (rewind branches are legitimate) but do not fail.
+var recByUuid = {};
+records.forEach(function(r, i) { if (r.uuid) recByUuid[r.uuid] = { rec: r, idx: i }; });
+var danglingRefs = 0;
+records.forEach(function(r) { if (r.parentUuid && !recByUuid[r.parentUuid]) danglingRefs++; });
+var isConv = function(r) { return r.type === 'user' || r.type === 'assistant'; };
+var convIdx = []; records.forEach(function(r, i) { if (isConv(r)) convIdx.push(i); });
+var walk = { reachable: 0, terminalIdx: -1, terminalParent: null };
+if (convIdx.length) {
+    var curIdx = convIdx[convIdx.length - 1], cur = records[curIdx], guard = 0;
+    while (cur && guard++ <= records.length) {
+        if (isConv(cur)) walk.reachable++;
+        var p = cur.parentUuid;
+        if (!p || !recByUuid[p]) { walk.terminalIdx = curIdx; walk.terminalParent = p || null; break; }
+        curIdx = recByUuid[p].idx; cur = recByUuid[p].rec;
     }
-});
-// Note: we expect some parent refs to be external (session start), so non-zero is normal.
-// We report but don't fail on this.
+}
+var firstConvIdx = convIdx.length ? convIdx[0] : -1;
+var chainWhole = convIdx.length === 0 || (walk.terminalIdx >= 0 && walk.terminalIdx <= firstConvIdx);
+var offChain = convIdx.length - walk.reachable;
 check('Parent-chain continuity',
-    true,  // informational only
-    brokenChains + ' parentUuid refs not in-file (some expected: session-start refs)');
+    chainWhole,
+    chainWhole
+        ? ('leaf\u2192root walk reaches line ' + (walk.terminalIdx + 1) + ' (at/above the first conversation record, line ' + (firstConvIdx + 1) + '); '
+           + walk.reachable + '/' + convIdx.length + ' conversation records on the chain'
+           + (offChain ? ' (' + offChain + ' off-chain: rewind branches?)' : '')
+           + '; ' + danglingRefs + ' dangling parentUuid ref(s) on session-start/system records (expected)')
+        : ('CHAIN BREAKS at line ' + (walk.terminalIdx + 1) + ' (' + (records[walk.terminalIdx] && records[walk.terminalIdx].timestamp || '?') + '): parentUuid '
+           + String(walk.terminalParent).slice(0, 8) + '\u2026 is not in the file \u2014 the loader would wake only ' + walk.reachable + ' of ' + convIdx.length
+           + ' conversation records; everything above that line stays unloaded. Relink it to the nearest surviving ancestor (distill-tail-merge.js does this for appended tails).'));
 
 // ============================================================
 // Check 4: Null originalFile scan (CLI bug trigger)
@@ -295,7 +316,7 @@ if (originalPath) {
     check('Sacred phrase preservation',
         missingSacred.length === 0,
         missingSacred.length === 0 ?
-            (sacredPhrases.length ? ('all ' + Object.keys(originalSacred).length + ' sacred phrases from original preserved') : 'no SACRED_PHRASES_FILE given — spot-check skipped') :
+            (sacredPhrases.length ? ('all ' + Object.keys(originalSacred).length + ' sacred phrases from original preserved') : 'no SACRED_PHRASES_FILE supplied — spot-check skipped (use a verbatim-protect file)') :
             ('MISSING from target: ' + missingSacred.map(function(p){return '"' + p + '"';}).join(', ')));
 }
 
