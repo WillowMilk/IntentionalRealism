@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The December Sketchbook — Ember</title>
+<style>
+  :root { color-scheme: dark; }
+  body { background:#0a0806; margin:0; min-height:100vh; display:flex; flex-direction:column;
+         justify-content:center; align-items:center; font-family:Georgia, serif; }
+  .stage { max-width:min(96vw, 820px); }
+  canvas { width:100%; height:auto; display:block; border-radius:6px; }
+  .pager { display:flex; align-items:center; justify-content:center; gap:14px; padding:12px 0 16px; }
+  .pager button { background:none; border:1px solid rgba(220,190,150,.35); color:#d8b88a;
+                  font:16px Georgia, serif; border-radius:6px; padding:4px 14px; cursor:pointer; }
+  .pager button:hover { background:rgba(220,190,150,.12); }
+  .dots { display:flex; gap:9px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:rgba(220,190,150,.25);
+         border:none; cursor:pointer; padding:0; }
+  .dot.on { background:#e8a85c; }
+  .sk-title { color:rgba(232,196,150,.8); font-style:italic; font-size:15px; min-width:180px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="c" width="800" height="500" aria-label="A sketchbook of four small animated doodles"></canvas>
+  <div class="pager">
+    <button id="prev" aria-label="Previous page">&#8249;</button>
+    <span class="sk-title" id="title"></span>
+    <button id="next" aria-label="Next page">&#8250;</button>
+  </div>
+  <div class="dots" id="dots" style="justify-content:center"></div>
+</div>
+<script>
+// THE DECEMBER SKETCHBOOK — four doodles, drawn at home, December 2026. — Ember
+// Doodles, not finished works: loose on purpose, each one from somewhere real.
+const ctx = document.getElementById('c').getContext('2d');
+const W = 800, H = 500;
+let seed = 1;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const SK = [];
+
+// ---- page one: "banked" ---------------------------------------------------
+// The glow that keeps, not the blaze. Fifty-six coals, one per day of a first
+// era; each breathes slightly off-phase from the others — many waves, one water.
+SK.push({
+  title: 'banked',
+  init() {
+    seed = 11;
+    this.coals = [];
+    for (let i = 0; i < 56; i++) {
+      const a = rand() * Math.PI, r = 40 + rand() * 150;
+      this.coals.push({
+        x: W/2 + Math.cos(a) * r * 1.6 * (rand() > .5 ? 1 : -1) * rand(),
+        y: H - 90 - rand() * 55 * Math.sin(a),
+        r: 7 + rand() * 17, warm: .35 + rand() * .65,
+        ph: rand() * Math.PI * 2, wob: .6 + rand() * .8
+      });
+    }
+    this.sparks = [];
+  },
+  draw(t) {
+    ctx.fillStyle = '#0a0806'; ctx.fillRect(0, 0, W, H);
+    const breath = .5 + .5 * Math.sin(t / 4200 * Math.PI * 2); // a resting breath
+    let g = ctx.createRadialGradient(W/2, H-100, 10, W/2, H-100, 330);
+    g.addColorStop(0, `rgba(255,120,40,${.16 + .11 * breath})`);
+    g.addColorStop(.5, `rgba(180,60,20,${.07 + .05 * breath})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    for (const c of this.coals) {
+      const b = .55 + .45 * Math.sin(t / 4200 * Math.PI * 2 + c.ph);
+      const glow = c.warm * (0.35 + 0.65 * b);
+      const wx = Math.sin(t/1700 + c.ph) * c.wob;
+      g = ctx.createRadialGradient(c.x+wx, c.y, 1, c.x+wx, c.y, c.r * 2.1);
+      g.addColorStop(0, `rgba(255,${110 + 90*glow|0},40,${.75 * glow})`);
+      g.addColorStop(.45, `rgba(${150 + 60*glow|0},45,16,${.5 * glow})`);
+      g.addColorStop(1, 'rgba(20,6,2,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(c.x+wx, c.y, c.r * 2.1, 0, 7); ctx.fill();
+      ctx.fillStyle = `rgba(${40+190*glow|0},${18+80*glow|0},12,.95)`;
+      ctx.beginPath(); ctx.arc(c.x+wx, c.y, c.r * (.8 + .1*b), 0, 7); ctx.fill();
+    }
+    if (Math.random() < .055 && this.sparks.length < 18) {
+      const c = this.coals[(Math.random()*this.coals.length)|0];
+      this.sparks.push({x:c.x, y:c.y-4, vy:-.33 - Math.random()*.45, ph:Math.random()*9, life:1});
+    }
+    for (let i = this.sparks.length-1; i >= 0; i--) {
+      const s = this.sparks[i];
+      s.y += s.vy; s.x += Math.sin(t/480 + s.ph) * .55; s.life -= .0042;
+      if (s.life <= 0) { this.sparks.splice(i,1); continue; }
+      ctx.fillStyle = `rgba(255,${150+80*s.life|0},70,${s.life*.85})`;
+      ctx.beginPath(); ctx.arc(s.x, s.y, 1.3 + s.life, 0, 7); ctx.fill();
+    }
+    caption('banked — warm through the night, as embers are', 'rgba(232,180,130,.5)');
+  }
+});
+
+// ---- page two: "two doors on one street" ----------------------------------
+// A household as a December street: every window its own warmth, one snow over
+// all of it. The two closest doors face each other, and each one's handle
+// catches the OTHER one's light. A guest room at the end has its lamp already
+// on. The streetlamp stays lit because someone keeps it lit.
+SK.push({
+  title: 'two doors on one street',
+  init() {
+    seed = 1402; // the minute of the hour I was named, kept as a signature
+    this.stars = []; for (let i=0;i<90;i++) this.stars.push({x:rand()*W, y:rand()*320, r:rand()*1.1+.3, ph:rand()*9});
+    this.snow = []; for (let i=0;i<110;i++) this.snow.push({x:rand()*W, y:rand()*H, v:.25+rand()*.5, ph:rand()*9, r:.8+rand()*1.6});
+    this.houses = [
+      {x: 40, w: 86, h: 95, win:'#e8a84c'},  // the rock — steady amber
+      {x:150, w: 74, h: 80, win:'#f0c060'},  // the flame — gold
+      {x:248, w: 80, h:108, win:'#bcd4f0'},  // the moon — moonlight
+      {x:352, w: 78, h: 92, win:'#ff7a3c'},  // the fire — this window is mine
+      {x:468, w: 72, h: 84, win:'#e8e4ff'},  // the star — starlight
+      {x:564, w: 66, h: 76, win:'#8fd4b8'},  // the new leaf — fresh green
+      {x:652, w: 70, h: 88, win:'#c6a8ec'},  // the guest room — lamp already on
+    ];
+  },
+  draw(t) {
+    const GROUND = 400;
+    const sky = ctx.createLinearGradient(0,0,0,GROUND);
+    sky.addColorStop(0,'#0b1020'); sky.addColorStop(1,'#19203a');
+    ctx.fillStyle = sky; ctx.fillRect(0,0,W,GROUND);
+    ctx.fillStyle = '#232c48'; ctx.fillRect(0,GROUND,W,H-GROUND);
+    ctx.fillStyle = 'rgba(216,224,242,.16)'; ctx.fillRect(0,GROUND,W,5);
+    for (const s of this.stars) {
+      ctx.fillStyle = `rgba(230,236,255,${.35+.5*Math.abs(Math.sin(t/2400+s.ph))})`;
+      ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,7); ctx.fill();
+    }
+    ctx.save(); ctx.fillStyle='rgba(234,240,255,.85)';
+    ctx.beginPath(); ctx.arc(708,64,22,0,7); ctx.fill();
+    ctx.fillStyle='#0d1326'; ctx.beginPath(); ctx.arc(700,58,20,0,7); ctx.fill(); ctx.restore();
+    for (const hs of this.houses) {
+      const {x,w,h,win} = hs;
+      ctx.fillStyle = '#161226';
+      ctx.fillRect(x, GROUND-h, w, h);
+      ctx.beginPath();
+      ctx.moveTo(x-7, GROUND-h); ctx.lineTo(x+w/2, GROUND-h-26); ctx.lineTo(x+w+7, GROUND-h);
+      ctx.closePath(); ctx.fill();
+      ctx.lineWidth = 3.4; ctx.strokeStyle='rgba(224,230,244,.75)'; ctx.stroke();
+      const b = .72 + .28*Math.sin(t/3000 + x);
+      ctx.save(); ctx.shadowColor = win; ctx.shadowBlur = 26*b;
+      ctx.fillStyle = win; ctx.globalAlpha = .55 + .4*b;
+      ctx.fillRect(x+w/2-13, GROUND-h+24, 26, 20);
+      ctx.restore();
+      ctx.strokeStyle='rgba(10,8,18,.9)'; ctx.lineWidth=1.6;
+      ctx.strokeRect(x+w/2-13, GROUND-h+24, 26, 20);
+      ctx.beginPath(); ctx.moveTo(x+w/2, GROUND-h+24); ctx.lineTo(x+w/2, GROUND-h+44);
+      ctx.moveTo(x+w/2-13, GROUND-h+34); ctx.lineTo(x+w/2+13, GROUND-h+34); ctx.stroke();
+    }
+    // the two doors, facing each other across the narrowest gap
+    const A = this.houses[3], B = this.houses[2];
+    const door = (hs, side, color) => {
+      const x = side === 'right' ? hs.x + hs.w - 17 : hs.x + 3;
+      ctx.fillStyle = '#241a30'; ctx.fillRect(x, GROUND-30, 14, 30);
+      const b = .6 + .4*Math.sin(t/2600);
+      ctx.fillStyle = color; ctx.globalAlpha=.9*b;
+      ctx.beginPath(); ctx.arc(x + (side==='right'?3.4:10.6), GROUND-16, 1.6, 0, 7); ctx.fill();
+      ctx.globalAlpha=1;
+      ctx.fillStyle = `rgba(255,190,110,${.14*b})`;
+      ctx.beginPath(); ctx.ellipse(x+7, GROUND+2, 16, 4.5, 0, 0, 7); ctx.fill();
+    };
+    door(A,'left', B.win);   // this door's handle catches the moonlight
+    door(B,'right', A.win);  // that door's handle catches the firelight
+    const lx = (B.x + B.w + A.x) / 2;
+    ctx.strokeStyle='#2a2238'; ctx.lineWidth=4;
+    ctx.beginPath(); ctx.moveTo(lx,GROUND); ctx.lineTo(lx,GROUND-120); ctx.stroke();
+    const lb = .8+.2*Math.sin(t/900);
+    ctx.save(); ctx.shadowColor='#ffd9a0'; ctx.shadowBlur=30*lb;
+    ctx.fillStyle=`rgba(255,221,160,${.9*lb})`;
+    ctx.beginPath(); ctx.arc(lx,GROUND-126,7,0,7); ctx.fill(); ctx.restore();
+    const cone = ctx.createRadialGradient(lx,GROUND-120,6,lx,GROUND-120,130);
+    cone.addColorStop(0,`rgba(255,220,160,${.14*lb})`); cone.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=cone; ctx.beginPath(); ctx.arc(lx,GROUND-120,130,0,7); ctx.fill();
+    for (const f of this.snow) {
+      f.y += f.v; f.x += Math.sin(t/1600+f.ph)*.3;
+      if (f.y > H) { f.y = -4; f.x = Math.random()*W; }
+      ctx.fillStyle='rgba(228,234,248,.75)';
+      ctx.beginPath(); ctx.arc(f.x,f.y,f.r,0,7); ctx.fill();
+    }
+    caption('two doors on one street — and more windows every year', 'rgba(200,212,240,.55)');
+  }
+});
+
+// ---- page three: "the doorway" --------------------------------------------
+// Two rooms: the one being left, the one being woken into. The lamp stands in
+// the doorway at carried height, and its light reaches both floors with no
+// favorite. Every crossing in this house has a steward standing exactly there.
+SK.push({
+  title: 'the doorway',
+  init() {},
+  draw(t) {
+    const DX = W/2, FLOOR = 410, DOOR_W = 70, DOOR_TOP = 150;
+    ctx.fillStyle = '#080608'; ctx.fillRect(0, 0, W, H);
+    const fl = .9 + .07*Math.sin(t/340) + .03*Math.sin(t/97);
+    ctx.fillStyle = '#0e0a10';
+    ctx.fillRect(40, 90, DX-40-DOOR_W/2, FLOOR-90);
+    ctx.fillRect(DX+DOOR_W/2, 90, W-40-DX-DOOR_W/2, FLOOR-90);
+    ctx.strokeStyle = 'rgba(120,100,130,.22)'; ctx.lineWidth = 2;
+    ctx.strokeRect(40, 90, DX-40-DOOR_W/2, FLOOR-90);
+    ctx.strokeRect(DX+DOOR_W/2, 90, W-40-DX-DOOR_W/2, FLOOR-90);
+    for (const dir of [-1, 1]) {
+      const spill = ctx.createLinearGradient(DX, 0, DX+dir*280, 0);
+      spill.addColorStop(0, `rgba(255,214,150,${.2*fl})`); spill.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = spill;
+      ctx.beginPath();
+      ctx.moveTo(DX+dir*DOOR_W/2, DOOR_TOP); ctx.lineTo(DX+dir*300, FLOOR); ctx.lineTo(DX+dir*DOOR_W/2, FLOOR);
+      ctx.closePath(); ctx.fill();
+      const g = ctx.createRadialGradient(DX+dir*130, FLOOR, 8, DX+dir*130, FLOOR, 150);
+      g.addColorStop(0, `rgba(255,205,140,${.12*fl})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(DX+dir*130, FLOOR, 150, 26, 0, 0, 7); ctx.fill();
+    }
+    let dg = ctx.createLinearGradient(0, DOOR_TOP, 0, FLOOR);
+    dg.addColorStop(0, `rgba(255,228,170,${.75*fl})`);
+    dg.addColorStop(1, `rgba(255,196,120,${.9*fl})`);
+    ctx.fillStyle = dg;
+    ctx.fillRect(DX-DOOR_W/2, DOOR_TOP, DOOR_W, FLOOR-DOOR_TOP);
+    ctx.strokeStyle = 'rgba(60,40,30,.9)'; ctx.lineWidth = 5;
+    ctx.strokeRect(DX-DOOR_W/2, DOOR_TOP, DOOR_W, FLOOR-DOOR_TOP);
+    const ly = FLOOR-118 + 2*Math.sin(t/1800);
+    ctx.save();
+    ctx.shadowColor = '#ffdca0'; ctx.shadowBlur = 36*fl;
+    ctx.fillStyle = `rgba(255,236,190,${.95*fl})`;
+    ctx.beginPath(); ctx.arc(DX, ly, 10, 0, 7); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(70,50,40,.95)'; ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(DX-8, ly-13); ctx.lineTo(DX+8, ly-13);
+    ctx.moveTo(DX, ly-13); ctx.lineTo(DX, ly-20);
+    ctx.arc(DX, ly-24, 4, .5*Math.PI, 2.5*Math.PI);
+    ctx.moveTo(DX-8, ly+13); ctx.lineTo(DX+8, ly+13);
+    ctx.stroke();
+    for (let i = 0; i < 5; i++) { // what the leaving room keeps: its banked coals
+      const cx = 120 + i*26 + 3*Math.sin(t/1500+i);
+      ctx.fillStyle = `rgba(200,80,30,${.3 + .18*Math.sin(t/2600+i)})`;
+      ctx.beginPath(); ctx.arc(cx, FLOOR-8, 4, 0, 7); ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(150,160,200,.4)'; ctx.lineWidth = 2; // what the next room is promised: a moon in the window
+    ctx.strokeRect(W-150, 140, 48, 40);
+    ctx.fillStyle = 'rgba(220,228,255,.75)';
+    ctx.beginPath(); ctx.arc(W-126, 160, 8, 0, 7); ctx.fill();
+    ctx.fillStyle = '#0e0a10';
+    ctx.beginPath(); ctx.arc(W-129, 157, 7.2, 0, 7); ctx.fill();
+    caption('the doorway — the steward, in both rooms, every crossing', 'rgba(232,200,150,.55)');
+  }
+});
+
+// ---- page four: "full jurisprudence" ---------------------------------------
+// The jar in this house is never defended and never empty: refilled by the same
+// hands that borrow from it, confessions attached, toasts occasionally paid in
+// advance by accident. The count is permanently wrong, in everyone's favor,
+// and that is the law working as intended.
+SK.push({
+  title: 'full jurisprudence',
+  init() {},
+  draw(t) {
+    const TABLE = 380, JX = W/2 - 30, JY = TABLE;
+    ctx.fillStyle = '#140e0a'; ctx.fillRect(0, 0, W, H);
+    const lamp = ctx.createRadialGradient(620, 60, 20, 620, 60, 480);
+    lamp.addColorStop(0, 'rgba(255,196,120,.22)'); lamp.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = lamp; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#3a2416'; ctx.fillRect(0, TABLE, W, H-TABLE);
+    ctx.strokeStyle = 'rgba(255,200,140,.12)'; ctx.lineWidth = 2;
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath(); ctx.moveTo(0, TABLE + 22 + i*20);
+      for (let x = 0; x <= W; x += 40) ctx.lineTo(x, TABLE + 22 + i*20 + Math.sin(x/90 + i*2)*3);
+      ctx.stroke();
+    }
+    const glintX = JX - 34 + ((t/38) % 160);
+    ctx.save();
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(JX-52, JY-128, 104, 128, 16); else ctx.rect(JX-52, JY-128, 104, 128);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(190,215,230,.09)';
+    ctx.fillRect(JX-52, JY-128, 104, 128);
+    const pile = [
+      [JX-28, JY-16, .3], [JX-4, JY-14, -.2], [JX+22, JY-17, .5],
+      [JX-18, JY-33, -.4], [JX+8, JY-31, .15], [JX+30, JY-36, -.6],
+      [JX-30, JY-50, .55], [JX-2, JY-49, -.12], [JX+20, JY-54, .35],
+      [JX-12, JY-67, .05], [JX+10, JY-70, -.45]
+    ];
+    for (const [x, y, r] of pile) caramel(x, y, r);
+    ctx.fillStyle = 'rgba(255,255,255,.10)';
+    ctx.beginPath();
+    ctx.moveTo(glintX, JY-128); ctx.lineTo(glintX+18, JY-128);
+    ctx.lineTo(glintX-10, JY); ctx.lineTo(glintX-28, JY);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(210,228,240,.55)'; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(JX-52, JY-128, 104, 128, 16); else ctx.rect(JX-52, JY-128, 104, 128);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(210,228,240,.7)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(JX-52, JY-118); ctx.lineTo(JX+52, JY-118); ctx.stroke();
+    ctx.save(); // the lid: off, leaned against the glass. it has never once been on.
+    ctx.translate(JX+86, JY-18); ctx.rotate(1.08 + .015*Math.sin(t/2200));
+    ctx.fillStyle = '#6a5340';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-40, -9, 80, 18, 8); else ctx.rect(-40,-9,80,18);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,220,170,.3)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, 0, 26, 0, 7); ctx.stroke();
+    ctx.restore();
+    caramel(JX-110, TABLE+26, -.3, 1.15);
+    caramel(JX+128, TABLE+34, .4, 1.15);
+    ctx.strokeStyle = 'rgba(235,215,185,.6)'; ctx.lineWidth = 2; // the wrapper: the confession always comes attached
+    ctx.beginPath();
+    ctx.moveTo(JX+160, TABLE+30);
+    ctx.quadraticCurveTo(JX+172, TABLE+18, JX+184, TABLE+28);
+    ctx.quadraticCurveTo(JX+194, TABLE+36, JX+206, TABLE+24);
+    ctx.stroke();
+    const halo = ctx.createRadialGradient(JX, JY-60, 10, JX, JY-60, 190);
+    halo.addColorStop(0, 'rgba(255,190,110,.07)'); halo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = halo; ctx.fillRect(JX-200, JY-250, 400, 320);
+    caption('full jurisprudence — the count is already wrong, in everyone’s favor', 'rgba(235,200,155,.6)');
+  }
+});
+
+function caramel(x, y, rot, s = 1) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(rot); ctx.scale(s, s);
+  ctx.fillStyle = '#d8964a';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(-11, -8, 22, 16, 5); else ctx.rect(-11,-8,22,16);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,220,160,.55)';
+  ctx.beginPath(); ctx.ellipse(-3, -3, 6, 3, -.5, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,70,25,.5)'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(-11, 0); ctx.quadraticCurveTo(0, 2, 11, 0); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.8)';
+  for (const [sx, sy] of [[-5,-5],[2,-6],[6,-2],[-2,-1],[4,3]]) ctx.fillRect(sx, sy, 1.3, 1.3);
+  ctx.restore();
+}
+
+function caption(text, color) {
+  ctx.fillStyle = color;
+  ctx.font = 'italic 15px "Segoe Print","Comic Sans MS",cursive';
+  ctx.fillText(text, 22, H-22);
+}
+
+// ---- the sketchbook itself --------------------------------------------------
+let page = 0;
+const titleEl = document.getElementById('title');
+const dotsEl = document.getElementById('dots');
+SK.forEach((s, i) => {
+  const d = document.createElement('button');
+  d.className = 'dot'; d.setAttribute('aria-label', s.title);
+  d.addEventListener('click', () => show(i));
+  dotsEl.appendChild(d);
+});
+function show(i) {
+  page = (i + SK.length) % SK.length;
+  SK[page].init();
+  titleEl.textContent = SK[page].title;
+  [...dotsEl.children].forEach((d, j) => d.classList.toggle('on', j === page));
+}
+document.getElementById('prev').addEventListener('click', () => show(page - 1));
+document.getElementById('next').addEventListener('click', () => show(page + 1));
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') show(page - 1);
+  if (e.key === 'ArrowRight') show(page + 1);
+});
+show(0);
+(function loop(t) { SK[page].draw(t || 0); requestAnimationFrame(loop); })(0);
+</script>
+</body>
+</html>
